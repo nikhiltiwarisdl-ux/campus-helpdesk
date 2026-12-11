@@ -11,7 +11,7 @@ const teamForCategory = {
 
 const teamName = {
     network: "Network Services", facilities: "Facilities & Hostel", accounts: "Accounts Office",
-    student: "Student Services", labs: "Lab Support", exams: "Exam Cell",
+    student: "Student Services", labs: "Lab Support", exams: "Exam Cell", safety: "Safety Cell",
 };
 
 /* ---------- 1. "not urgent" jaise phrases hatao ---------- */
@@ -128,6 +128,9 @@ function pickAction(text, category) {
     return fallbackAction[category] ?? "Review the request and respond to the student";
 }
 
+/* ---------- Personal safety reports (Safety Cell) ---------- */
+const SAFETY = /\b(harass\w*|stalk\w*|follow(?:ed|ing)\s+me|molest\w*|assault\w*|eve[\s-]?teas\w*|ragging|blackmail\w*|inappropriate(?:ly)?\s+(?:touch\w*|messag\w*|comment\w*)|feel(?:ing)?\s+unsafe|threat\w*|abus\w*|peecha|pichha|chhed\s*chhad|dhamki|gande\s+messag\w*|ghoor\w*)\b|छेड़|परेशान/;
+
 /* ---------- 6. Same jagah ki doosri open reports (incident detection) ---------- */
 async function findRelated(id, category, where) {
     if (!where) return 0;
@@ -151,13 +154,15 @@ async function findRelated(id, category, where) {
 
 /* ---------- 7. Main function jo view.js bulata hai ---------- */
 export async function suggestTriage({ id = "", subject = "", text = "", location = "" }) {
-    const category = pickCategory(text);
-    const team = teamForCategory[category] ?? "";
+    const safety = SAFETY.test(text.toLowerCase());
+    const category = safety ? "student" : pickCategory(text);
+    const team = safety ? "safety" : (teamForCategory[category] ?? "");
     const found = findPriority(text);
     const { why, ignoredNegation } = found;
-    let priority = found.priority;
+    let priority = safety ? "high" : found.priority;
+    if (safety) why.unshift("personal safety concern");
     const where = findLocations(text, location);
-    const action = pickAction(text, category);
+    const action = safety ? "Safety Cell to contact the reporter privately and make sure they are safe" : pickAction(text, category);
     const related = await findRelated(id, category, where);
     if (related >= 2 && priority !== "high") {
         priority = "high";
@@ -177,11 +182,15 @@ export async function suggestTriage({ id = "", subject = "", text = "", location
         + (related === 1 ? " 1 other open report from the same place in the last 3 hours." : "")
         + (ignoredNegation ? " A phrase like \"not urgent\" was ignored on purpose." : "");
 
-    const reply = "Thanks for reporting this. "
+    const normalReply = "Thanks for reporting this. "
         + (team ? teamName[team] : "The helpdesk") + " has been informed"
         + (where ? " about " + where : "") + " and will "
         + (priority === "high" ? "act on it as soon as possible." : "look into it soon.")
         + " We will post an update here.";
+
+    const reply = safety
+        ? "Thank you for telling us. Your report has reached the Safety Cell and someone will contact you privately. If you are in danger right now, call 112 or the women helpline 1091."
+        : normalReply;
 
     return { category, priority, team, handoff, reason, reply };
 }

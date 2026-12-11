@@ -74,7 +74,7 @@ export const statuses = {
 
 export const teams = {
     network: "Network Services", facilities: "Facilities & Hostel", accounts: "Accounts Office",
-    student: "Student Services", labs: "Lab Support", exams: "Exam Cell",
+    student: "Student Services", labs: "Lab Support", exams: "Exam Cell", safety: "Safety Cell",
 };
 
 export const availablePriorities = { high: "High", medium: "Medium", low: "Low" };

@@ -30,11 +30,12 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px;bord
   <div class="cards" id="cards"></div>
   <section><h2>Needs attention (past response target)</h2><div id="late"></div></section>
   <section><h2>Open work by team</h2><div id="teams"></div></section>
+  <section><h2>Safety Cell · reports by place (no names shown)</h2><div id="hot"></div></section>
   <p class="sub">Response targets: High 1 hour · Medium 8 hours · Low 24 hours. Untriaged requests use the Medium target.</p>
 </main>
 <script>
 const HOURS = { high: 1, medium: 8, low: 24 };
-const TEAMS = { network: "Network Services", facilities: "Facilities & Hostel", accounts: "Accounts Office", student: "Student Services", labs: "Lab Support", exams: "Exam Cell", "": "Unassigned" };
+const TEAMS = { network: "Network Services", facilities: "Facilities & Hostel", accounts: "Accounts Office", student: "Student Services", labs: "Lab Support", exams: "Exam Cell", safety: "Safety Cell", "": "Unassigned" };
 const $ = id => document.getElementById(id);
 
 function span(ms) {
@@ -90,7 +91,7 @@ async function load() {
         const row = el("tr");
         const pr = el("span", r.review.priority || "untriaged", "tag " + r.review.priority);
         const prCell = el("td"); prCell.append(pr);
-        row.append(el("td", r.id), el("td", r.subject + (r.location ? " · " + r.location : "")), prCell,
+        row.append(el("td", r.id), el("td", r.review.team === "safety" ? "Safety report (details hidden)" : r.subject + (r.location ? " · " + r.location : "")), prCell,
           el("td", TEAMS[r.review.team] ?? "Unassigned"), el("td", span(now - r.at)));
         table.append(row);
       }
@@ -107,6 +108,16 @@ async function load() {
       return row;
     });
     $("teams").replaceChildren(...(bars.length ? bars : [el("p", "No open work.", "empty")]));
+    const hot = {};
+    for (const r of rows.filter(r => r.review.team === "safety")) hot[r.location || "Place not given"] = (hot[r.location || "Place not given"] ?? 0) + 1;
+    const hotMax = Math.max(1, ...Object.values(hot));
+    const hotBars = Object.entries(hot).sort((a, b) => b[1] - a[1]).map(([place, n]) => {
+      const row = el("div", undefined, "bar");
+      const bar = el("i"); bar.style.width = (n / hotMax * 60) + "%";
+      row.append(el("span", place), bar, el("span", String(n)));
+      return row;
+    });
+    $("hot").replaceChildren(...(hotBars.length ? hotBars : [el("p", "No safety reports yet.", "empty")]));
     $("stamp").textContent = "Updated " + new Date().toLocaleTimeString("en-IN") + " · refreshes every 5 seconds";
   } catch {
     $("stamp").textContent = "Could not reach the backend. Start it with: python backend/server.py";

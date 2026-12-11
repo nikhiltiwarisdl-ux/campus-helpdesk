@@ -26,7 +26,7 @@ MAX_BODY = 1_000_000
 
 PRIORITIES = {"", "high", "medium", "low"}
 STATUSES = {"new", "assigned", "active", "waiting", "resolved"}
-TEAMS = {"", "network", "facilities", "accounts", "student", "labs", "exams"}
+TEAMS = {"", "network", "facilities", "accounts", "student", "labs", "exams", "safety"}
 
 
 # ---------------------------------------------------------------- database
