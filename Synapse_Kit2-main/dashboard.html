@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Desk Insights · Campus Helpdesk</title>
+<style>
+:root{--bg:#f4f1ec;--card:#fff;--ink:#1d2b26;--muted:#66726c;--green:#24403a;--red:#b3261e;--amber:#b26a00;--line:#ddd8cf}
+@media(prefers-color-scheme:dark){:root{--bg:#141b18;--card:#1d2723;--ink:#eef1ee;--muted:#9aa8a1;--green:#7fc8b0;--red:#ff8a80;--amber:#ffc266;--line:#32423b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;padding:24px}
+main{max-width:1000px;margin:auto}
+h1{margin:0}.sub{color:var(--muted);margin:4px 0 20px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:20px}
+.card,section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+.card b{display:block;font-size:2rem;color:var(--green)}.card.bad b{color:var(--red)}
+.card span{color:var(--muted);font-size:.9rem}
+section{margin-bottom:16px;overflow-x:auto}h2{margin:0 0 10px;font-size:1.1rem}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line);font-size:.92rem}
+.tag{padding:2px 8px;border-radius:99px;font-size:.8rem;border:1px solid var(--line)}
+.high{color:var(--red);border-color:var(--red)}.medium{color:var(--amber);border-color:var(--amber)}
+.bar{display:flex;align-items:center;gap:10px;margin:6px 0}.bar i{display:block;height:12px;background:var(--green);border-radius:6px}
+.bar span:first-child{width:160px}.empty{color:var(--muted)}
+</style>
+</head>
+<body>
+<main>
+  <h1>Desk Insights</h1>
+  <p class="sub" id="stamp">Loading…</p>
+  <div class="cards" id="cards"></div>
+  <section><h2>Needs attention (past response target)</h2><div id="late"></div></section>
+  <section><h2>Open work by team</h2><div id="teams"></div></section>
+  <p class="sub">Response targets: High 1 hour · Medium 8 hours · Low 24 hours. Untriaged requests use the Medium target.</p>
+</main>
+<script>
+const HOURS = { high: 1, medium: 8, low: 24 };
+const TEAMS = { network: "Network Services", facilities: "Facilities & Hostel", accounts: "Accounts Office", student: "Student Services", labs: "Lab Support", exams: "Exam Cell", "": "Unassigned" };
+const $ = id => document.getElementById(id);
+
+function span(ms) {
+  const m = Math.round(ms / 60000);
+  if (m < 60) return m + " min";
+  const h = m / 60;
+  return h < 48 ? h.toFixed(1) + " h" : Math.round(h / 24) + " days";
+}
+function el(tag, text, cls) {
+  const e = document.createElement(tag);
+  if (text !== undefined) e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
+}
+
+async function load() {
+  try {
+    const state = await (await fetch("/api/state", { cache: "no-store" })).json();
+    let seed = [];
+    try { seed = await (await fetch("./data/messages.json")).json(); } catch {}
+    // Imported sample messages count only after staff have triaged them.
+    const rows = [...state.submissions, ...seed.filter(m => state.reviews[m.id])].map(r => ({
+      id: r.id, subject: r.subject || String(r.text).split("\n")[0].slice(0, 70),
+      location: r.location || "", at: Date.parse(r.receivedAt),
+      review: { priority: "", team: "", status: "new", updates: [], ...state.reviews[r.id] },
+    }));
+    const now = Date.now();
+    const open = rows.filter(r => r.review.status !== "resolved");
+    const answered = rows.filter(r => r.review.updates.length);
+    const waits = answered.map(r => Date.parse(r.review.updates[0].at) - r.at).filter(n => n >= 0);
+    const late = open.filter(r => !r.review.updates.length &&
+      now - r.at > (HOURS[r.review.priority] ?? 8) * 3600e3).sort((a, b) => a.at - b.at);
+
+    const cards = [
+      [open.length, "Open requests", ""],
+      [open.filter(r => r.review.priority === "high").length, "High priority open", ""],
+      [waits.length ? span(waits.reduce((a, b) => a + b, 0) / waits.length) : "–", "Average first response", ""],
+      [late.length, "Past response target", late.length ? "bad" : ""],
+    ];
+    $("cards").replaceChildren(...cards.map(([n, label, cls]) => {
+      const c = el("div", undefined, "card " + cls);
+      c.append(el("b", String(n)), el("span", label));
+      return c;
+    }));
+
+    if (!late.length) $("late").replaceChildren(el("p", "Nothing is overdue.", "empty"));
+    else {
+      const table = el("table");
+      const head = el("tr");
+      for (const h of ["Request", "Subject", "Priority", "Team", "Waiting"]) head.append(el("th", h));
+      table.append(head);
+      for (const r of late) {
+        const row = el("tr");
+        const pr = el("span", r.review.priority || "untriaged", "tag " + r.review.priority);
+        const prCell = el("td"); prCell.append(pr);
+        row.append(el("td", r.id), el("td", r.subject + (r.location ? " · " + r.location : "")), prCell,
+          el("td", TEAMS[r.review.team] ?? "Unassigned"), el("td", span(now - r.at)));
+        table.append(row);
+      }
+      $("late").replaceChildren(table);
+    }
+
+    const byTeam = {};
+    for (const r of open) byTeam[r.review.team] = (byTeam[r.review.team] ?? 0) + 1;
+    const max = Math.max(1, ...Object.values(byTeam));
+    const bars = Object.entries(byTeam).sort((a, b) => b[1] - a[1]).map(([team, n]) => {
+      const row = el("div", undefined, "bar");
+      const bar = el("i"); bar.style.width = (n / max * 60) + "%";
+      row.append(el("span", TEAMS[team] ?? team), bar, el("span", String(n)));
+      return row;
+    });
+    $("teams").replaceChildren(...(bars.length ? bars : [el("p", "No open work.", "empty")]));
+    $("stamp").textContent = "Updated " + new Date().toLocaleTimeString("en-IN") + " · refreshes every 5 seconds";
+  } catch {
+    $("stamp").textContent = "Could not reach the backend. Start it with: python backend/server.py";
+  }
+}
+load();
+setInterval(load, 5000);
+</script>
+</body>
+</html>

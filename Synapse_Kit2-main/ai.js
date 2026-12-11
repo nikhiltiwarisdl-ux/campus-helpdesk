@@ -128,23 +128,53 @@ function pickAction(text, category) {
     return fallbackAction[category] ?? "Review the request and respond to the student";
 }
 
-/* ---------- 6. Main function jo view.js bulata hai ---------- */
-export async function suggestTriage({ subject = "", text = "", location = "" }) {
+/* ---------- 6. Same jagah ki doosri open reports (incident detection) ---------- */
+async function findRelated(id, category, where) {
+    if (!where) return 0;
+    try {
+        const response = await fetch("/api/state", { cache: "no-store" });
+        if (!response.ok) return 0;
+        const state = await response.json();
+        const mine = where.toLowerCase().split(", ");
+        const since = Date.now() - 3 * 3600e3;
+        return state.submissions.filter(item => {
+            if (item.id === id || Date.parse(item.receivedAt) < since) return false;
+            if (state.reviews[item.id]?.status === "resolved") return false;
+            if (pickCategory(item.text) !== category) return false;
+            const theirs = findLocations(item.text, item.location).toLowerCase().split(", ");
+            return mine.some(place => place && theirs.includes(place));
+        }).length;
+    } catch {
+        return 0;
+    }
+}
+
+/* ---------- 7. Main function jo view.js bulata hai ---------- */
+export async function suggestTriage({ id = "", subject = "", text = "", location = "" }) {
     const category = pickCategory(text);
     const team = teamForCategory[category] ?? "";
-    const { priority, why, ignoredNegation } = findPriority(text);
+    const found = findPriority(text);
+    const { why, ignoredNegation } = found;
+    let priority = found.priority;
     const where = findLocations(text, location);
     const action = pickAction(text, category);
+    const related = await findRelated(id, category, where);
+    if (related >= 2 && priority !== "high") {
+        priority = "high";
+        why.push(related + " similar open reports from the same place");
+    }
 
     const handoff = [
         action + (where ? " at " + where : "") + ".",
         priority === "high" ? "High priority: act now." : "",
+        related ? "Likely a wider problem: " + related + " other open report" + (related > 1 ? "s" : "") + " from the same place in the last 3 hours." : "",
         subject ? "Issue: " + subject.slice(0, 90) : "",
     ].filter(Boolean).join(" ").slice(0, 590);
 
     const reason = (why.length
         ? title(priority) + " because of: " + why.join(", ") + "."
         : "No urgent or safety words found, so this looks like a routine request.")
+        + (related === 1 ? " 1 other open report from the same place in the last 3 hours." : "")
         + (ignoredNegation ? " A phrase like \"not urgent\" was ignored on purpose." : "");
 
     const reply = "Thanks for reporting this. "
